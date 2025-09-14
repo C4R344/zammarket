@@ -1,0 +1,205 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ZamMarket - Full Marketplace MVP</title>
+<meta name="description" content="Full eBay-style marketplace MVP for Zambia with categories, Sell Item modal, MTN MoMo & Flutterwave integration.">
+<style>
+body { margin:0; font-family: Arial, sans-serif; background:#f6f7fb; color:#0f172a; }
+header { display:flex; justify-content: space-between; align-items:center; padding:15px 20px; background: linear-gradient(90deg,#0b5cff22,transparent); }
+.logo { font-size: 24px; font-weight:bold; color:#0b5cff; }
+.search-bar { flex:1; margin:0 20px; display:flex; gap:8px; }
+.search-bar input, .search-bar select { padding:10px; border-radius:8px; border:1px solid #e6e9ef; }
+button { border:none; cursor:pointer; border-radius:8px; padding:10px 14px; }
+button.primary { background:#0b5cff; color:#fff; }
+button.btn { background:#fff; border:1px solid #e6e9ef; }
+.container { max-width:1100px; margin:20px auto; padding:0 20px; }
+.grid { display:grid; grid-template-columns: repeat(auto-fit,minmax(220px,1fr)); gap:16px; }
+.card { background:#fff; border-radius:12px; padding:12px; border:1px solid #eef2ff; box-shadow:0 6px 18px rgba(13,27,62,0.04); }
+.card img { width:100%; height:160px; object-fit:cover; border-radius:8px; }
+.title { font-weight:600; margin-top:8px; }
+.meta { font-size:13px; color:#6b7280; margin-top:4px; }
+.price { color:#0b5cff; font-weight:700; margin-top:6px; }
+.actions { margin-top:10px; display:flex; gap:8px; flex-wrap:wrap; }
+footer { margin:40px 0; text-align:center; color:#6b7280; }
+.modal-backdrop { position: fixed; inset:0; background: rgba(2,6,23,0.5); display:none; align-items:center; justify-content:center; z-index:10; }
+.modal { background:#fff; padding:18px; border-radius:12px; max-width:720px; width:100%; box-shadow:0 12px 30px rgba(2,6,23,0.3); }
+.empty { padding:40px; text-align:center; color:#6b7280; }
+.small { font-size:13px; color:#6b7280; }
+#addModal input, #addModal select { margin-bottom:10px; width:100%; padding:8px; border-radius:6px; border:1px solid #e6e9ef; }
+#cartContent ul { padding-left:20px; }
+#cartContent li { margin-bottom:6px; }
+.remove-btn { background:#ff4d4d; color:#fff; padding:2px 6px; font-size:12px; border-radius:6px; cursor:pointer; margin-left:8px; }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="logo">ZamMarket</div>
+  <div class="search-bar">
+    <input type="text" id="q" placeholder="Search items...">
+    <select id="categoryFilter">
+      <option value="">All Categories</option>
+    </select>
+    <button id="searchBtn" class="primary">Search</button>
+  </div>
+  <div style="display:flex;gap:8px">
+    <button id="openAdd" class="btn">+ Sell Item</button>
+    <button id="openCart" class="btn">Cart (<span id="cartCount">0</span>)</button>
+  </div>
+</header>
+
+<main class="container">
+  <div id="listingGrid" class="grid"></div>
+  <div id="emptyState" class="empty" style="display:none">No items found.</div>
+  <footer>Prototype only — includes categories, MTN MoMo & Flutterwave. © ZamMarket</footer>
+</main>
+
+<!-- Add Item Modal -->
+<div id="addModal" class="modal-backdrop">
+  <div class="modal">
+    <h3>Add New Item</h3>
+    <input type="text" id="newTitle" placeholder="Item Title">
+    <input type="number" id="newPrice" placeholder="Price">
+    <select id="newCategory">
+      <option value="">Select Category</option>
+      <option value="Electronics">Electronics</option>
+      <option value="Fashion">Fashion</option>
+      <option value="Furniture">Furniture</option>
+    </select>
+    <input type="text" id="newLocation" placeholder="Location">
+    <input type="text" id="newImage" placeholder="Image URL">
+    <div style="margin-top:10px; display:flex; gap:8px; justify-content:flex-end;">
+      <button id="addItemBtn" class="primary">Add Item</button>
+      <button id="closeAdd" class="btn">Cancel</button>
+    </div>
+  </div>
+</div>
+
+<!-- Cart Modal -->
+<div id="cartModal" class="modal-backdrop">
+  <div class="modal">
+    <h3>Your Cart</h3>
+    <div id="cartContent"></div>
+    <div style="margin-top:12px; display:flex; justify-content:space-between; align-items:center">
+      <div class="small">Total: ZMW <strong id="cartTotal">0</strong></div>
+      <div>
+        <button id="closeCart" class="btn">Close</button>
+        <button id="checkoutMomo" class="primary">Pay with MTN MoMo</button>
+        <button id="checkoutFlutter" class="primary">Pay with Flutterwave</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Flutterwave SDK -->
+<script src="https://checkout.flutterwave.com/v3.js"></script>
+
+<script>
+// Core Data
+const q = s => document.querySelector(s);
+let listings = [
+  {id:'1', title:'Samsung A32', price:2500, category:'Electronics', location:'Lusaka', image:'https://images.pexels.com/photos/404280/pexels-photo-404280.jpeg?auto=compress&cs=tinysrgb&w=800'},
+  {id:'2', title:'Nike Sneakers', price:1500, category:'Fashion', location:'Kitwe', image:'https://images.pexels.com/photos/2529148/pexels-photo-2529148.jpeg?auto=compress&cs=tinysrgb&w=800'},
+  {id:'3', title:'Wooden Chair', price:800, category:'Furniture', location:'Lusaka', image:'https://images.pexels.com/photos/276528/pexels-photo-276528.jpeg?auto=compress&cs=tinysrgb&w=800'}
+];
+let cart = [];
+
+// Populate category filter
+const categories = [...new Set(listings.map(l=>l.category))];
+const catFilter = q('#categoryFilter');
+categories.forEach(cat => { 
+  const opt = document.createElement('option'); 
+  opt.value = cat; 
+  opt.textContent = cat; 
+  catFilter.appendChild(opt);
+});
+
+// Render Listings
+function render(){ 
+  const grid = q('#listingGrid');
+  grid.innerHTML = '';
+  const search = q('#q').value.toLowerCase();
+  const cat = q('#categoryFilter').value;
+  const filtered = listings.filter(i => 
+    (!cat || i.category === cat) && i.title.toLowerCase().includes(search)
+  );
+  if(filtered.length===0){ q('#emptyState').style.display='block'; return; } else { q('#emptyState').style.display='none'; }
+  filtered.forEach(item=>{
+    const el = document.createElement('div');
+    el.className='card';
+    el.innerHTML = `<img src="${item.image}"/><div class='title'>${item.title}</div><div class='meta'>${item.category} | ${item.location}</div><div class='price'>ZMW ${item.price}</div><div class='actions'><button class='btn' onclick="addToCart('${item.id}')">Add to cart</button></div>`;
+    grid.appendChild(el);
+  });
+}
+
+// Cart Functions
+function addToCart(id){ 
+  const item = listings.find(l=>l.id===id);
+  cart.push(item);
+  q('#cartCount').textContent = cart.length;
+  renderCart();
+}
+function renderCart(){ 
+  const el = q('#cartContent');
+  if(cart.length===0){ el.innerHTML='<div class="empty">Cart is empty</div>'; q('#cartTotal').textContent='0'; return; }
+  el.innerHTML = '<ul>'+cart.map((c,i)=>`<li>${c.title} — ZMW ${c.price} <span class="remove-btn" onclick="removeFromCart(${i})">x</span></li>`).join('')+'</ul>';
+  q('#cartTotal').textContent = cart.reduce((s,c)=>s+c.price,0);
+}
+function removeFromCart(idx){ cart.splice(idx,1); q('#cartCount').textContent=cart.length; renderCart(); }
+function openCart(){ q('#cartModal').style.display='flex'; renderCart(); }
+function closeCart(){ q('#cartModal').style.display='none'; }
+
+// Add Item Functions
+function openAddModal(){ q('#addModal').style.display='flex'; }
+function closeAddModal(){ q('#addModal').style.display='none'; }
+function addItem(){
+  const newItem = {
+    id: Date.now().toString(),
+    title: q('#newTitle').value,
+    price: parseFloat(q('#newPrice').value),
+    category: q('#newCategory').value,
+    location: q('#newLocation').value,
+    image: q('#newImage').value || 'https://via.placeholder.com/200'
+  };
+  listings.push(newItem);
+  render();
+  closeAddModal();
+  q('#newTitle').value=''; q('#newPrice').value=''; q('#newCategory').value=''; q('#newLocation').value=''; q('#newImage').value='';
+}
+
+// Payment Functions
+function payWithMomo(){ alert('MTN MoMo placeholder: Here you would call MTN MoMo API.'); }
+function payWithFlutter(){
+  FlutterwaveCheckout({
+    public_key: "FLWPUBK_TEST-xxxxxxxxxxxxxxxxxxxxx-X",
+    tx_ref: "tx-" + Date.now(),
+    amount: cart.reduce((s,c)=>s+c.price,0),
+    currency: "ZMW",
+    country: "ZM",
+    payment_options: "card, mobilemoneyzambia",
+    customer: { email:'customer@example.com', phone_number:'260970000000', name:'Test Customer' },
+    callback: function(data){ alert('Payment complete! Reference: ' + data.tx_ref); },
+    onclose: function(){ alert('Payment closed'); },
+    customizations: { title:'ZamMarket', description:'Secure checkout for your order', logo:'https://via.placeholder.com/150' }
+  });
+}
+
+// Event Listeners
+q('#openCart').addEventListener('click',openCart);
+q('#closeCart').addEventListener('click',closeCart);
+q('#checkoutMomo').addEventListener('click',payWithMomo);
+q('#checkoutFlutter').addEventListener('click',payWithFlutter);
+q('#searchBtn').addEventListener('click',render);
+q('#categoryFilter').addEventListener('change',render);
+q('#openAdd').addEventListener('click',openAddModal);
+q('#closeAdd').addEventListener('click',closeAddModal);
+q('#addItemBtn').addEventListener('click',addItem);
+
+render();
+</script>
+
+</body>
+</html>
+
